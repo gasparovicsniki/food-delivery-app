@@ -1,94 +1,32 @@
 <template>
-  <div>
-    <h1>Products</h1>
-
-    <div v-if="loading" class="loading">Loading products</div>
-
-    <div v-else-if="products.length === 0" class="card">
-      <div class="card-body empty-state">
-        <h3>No products found</h3>
-        <p>Try browsing different categories or suppliers.</p>
-      </div>
-    </div>
-
-    <div v-else class="grid grid-3">
+  <div class="p-4">
+    <h1 class="text-2xl font-bold mb-4">Products</h1>
+    <div class="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
       <ProductCard
-        v-for="product in products"
-        :key="product.id"
-        :product="product"
-        @add-to-cart="handleAddToCart"
+          v-for="product in products"
+          :key="product.id"
+          :product="product"
       />
     </div>
   </div>
 </template>
 
-<script>
-import api from '../services/api'
-import ProductCard from '../components/ProductCard.vue'
+<script setup>
+import { ref, onMounted } from 'vue'
+import { useRoute } from 'vue-router'
+import axios from 'axios'
+import ProductCard from '../components/cards/ProductCard.vue'
 
-export default {
-  name: 'Products',
-  components: {
-    ProductCard
-  },
-  data() {
-    return {
-      products: [],
-      loading: true
-    }
-  },
-  async mounted() {
-    await this.fetchProducts()
-  },
-  async beforeRouteUpdate(to, from, next) {
-    this.loading = true
-    next()
-    await this.fetchProducts()
-  },
-  methods: {
-    async fetchProducts() {
-      try {
-        const params = {}
-        if (this.$route.query.supplier_id) {
-          params.supplier_id = this.$route.query.supplier_id
-        }
-        if (this.$route.query.category_id) {
-          params.category_id = this.$route.query.category_id
-        }
+const products = ref([])
+const route = useRoute()
 
-        const response = await api.getProducts(params)
-        this.products = response.data || []
-      } catch (error) {
-        console.error('Failed to fetch products:', error)
-        this.products = []
-      } finally {
-        this.loading = false
-      }
-    },
-
-    async handleAddToCart(productId) {
-      if (!this.$store.getters.isAuthenticated) {
-        this.$router.push('/login')
-        return
-      }
-
-      try {
-        await this.$store.dispatch('addToCart', { productId, quantity: 1 })
-        // Show success message
-        this.showMessage('Product added to cart!', 'success')
-      } catch (error) {
-        this.showMessage('Failed to add product to cart', 'error')
-      }
-    },
-
-    showMessage(message, type) {
-      // Simple alert for now, can be replaced with a toast component
-      if (type === 'success') {
-        alert('✅ ' + message)
-      } else {
-        alert('❌ ' + message)
-      }
-    }
+onMounted(async () => {
+  try {
+    const { id, categoryId } = route.params
+    const res = await axios.get(`/api/suppliers/${id}/categories/${categoryId}/products`)
+    products.value = res.data
+  } catch (err) {
+    console.error('Failed to load products:', err)
   }
-}
+})
 </script>

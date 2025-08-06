@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project version="4">
   <component name="DataSourcePerFileMappings">
+    <file url="file://$PROJECT_DIR$/backend/internal/database/db.go" value="9c6757c0-63c5-41d5-ab0f-d125f906738a" />
     <file url="file://$PROJECT_DIR$/backend/internal/database/migrations/init.sql" value="9c6757c0-63c5-41d5-ab0f-d125f906738a" />
   </component>
 </project>

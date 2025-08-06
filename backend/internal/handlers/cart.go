@@ -1,7 +1,9 @@
 package handlers
 
 import (
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 
@@ -25,33 +27,33 @@ func AddToCart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Check if item already in cart
 	var existingQuantity int
 	err := database.DB.QueryRow(`
-        SELECT quantity FROM cart_items 
+        SELECT quantity FROM cart_items
         WHERE user_id = $1 AND product_id = $2`, userID, req.ProductID).Scan(&existingQuantity)
-
-	if err == nil {
-		// Update existing item
-		_, err = database.DB.Exec(`
-            UPDATE cart_items SET quantity = $1 
-            WHERE user_id = $2 AND product_id = $3`,
-			existingQuantity+req.Quantity, userID, req.ProductID)
-	} else {
-		// Insert new item
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
 		_, err = database.DB.Exec(`
             INSERT INTO cart_items (user_id, product_id, quantity) 
             VALUES ($1, $2, $3)`,
 			userID, req.ProductID, req.Quantity)
+	case err != nil:
+		http.Error(w, "Database error", http.StatusInternalServerError)
+		return
+	default:
+		_, err = database.DB.Exec(`
+            UPDATE cart_items SET quantity = $1 
+            WHERE user_id = $2 AND product_id = $3`,
+			existingQuantity+req.Quantity, userID, req.ProductID)
 	}
 
 	if err != nil {
-		http.Error(w, "Error adding to cart", http.StatusInternalServerError)
+		http.Error(w, "Error updating cart", http.StatusInternalServerError)
 		return
 	}
 
 	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(map[string]string{"message": "Item added to cart"})
+	_ = json.NewEncoder(w).Encode(map[string]string{"message": "Item added to cart"})
 }
 
 func RemoveFromCart(w http.ResponseWriter, r *http.Request) {
@@ -78,7 +80,10 @@ func RemoveFromCart(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(map[string]string{"message": "Item removed from cart"})
+	err = json.NewEncoder(w).Encode(map[string]string{"message": "Item removed from cart"})
+	if err != nil {
+		return
+	}
 }
 
 func GetCart(w http.ResponseWriter, r *http.Request) {
@@ -119,5 +124,8 @@ func GetCart(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(cartItems)
+	err = json.NewEncoder(w).Encode(cartItems)
+	if err != nil {
+		return
+	}
 }

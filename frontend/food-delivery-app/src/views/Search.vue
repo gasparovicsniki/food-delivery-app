@@ -1,189 +1,133 @@
 <template>
-  <div>
-    <h1>Search Products</h1>
+  <div class="p-4">
+    <h1 class="text-2xl font-bold mb-4">Search Products</h1>
 
-    <div class="card">
-      <div class="card-body">
-        <div class="form-group">
-          <label for="search">Search Products</label>
-          <input
-            id="search"
-            v-model="searchTerm"
-            type="text"
-            class="form-control"
-            placeholder="Search for products..."
-            @input="debouncedSearch"
-          />
-        </div>
+    <!-- Filters -->
+    <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
+      <input
+          v-model="search"
+          type="text"
+          placeholder="Search by name or description"
+          class="border p-2 rounded"
+      />
 
-        <!-- Filters -->
-        <h4 style="margin: 20px 0 15px 0; color: #333;">Filters</h4>
-        <div class="grid grid-3">
-          <div class="form-group">
-            <label for="supplier-filter">Filter by Supplier</label>
-            <select id="supplier-filter" v-model="selectedSupplier" class="form-control" @change="search">
-              <option value="">All Suppliers</option>
-              <option v-for="supplier in suppliers" :key="supplier.id" :value="supplier.id">
-                {{ supplier.name }}
-              </option>
-            </select>
-          </div>
+      <select v-model="categoryId" class="border p-2 rounded">
+        <option value="">All Categories</option>
+        <option v-for="category in categories" :key="category.id" :value="category.id">
+          {{ category.name }}
+        </option>
+      </select>
 
-          <div class="form-group">
-            <label for="category-filter">Filter by Category</label>
-            <select id="category-filter" v-model="selectedCategory" class="form-control" @change="search">
-              <option value="">All Categories</option>
-              <option v-for="category in categories" :key="category.id" :value="category.id">
-                {{ category.name }}
-              </option>
-            </select>
-          </div>
+      <select v-model="supplierType" class="border p-2 rounded">
+        <option value="">All Supplier Types</option>
+        <option value="restaurant">Restaurant</option>
+        <option value="supermarket">Supermarket</option>
+        <option value="cafe">Cafe</option>
+      </select>
 
-          <div class="form-group">
-            <label>&nbsp;</label>
-            <button @click="clearFilters" class="btn btn-secondary" style="width: 100%;">
-              Clear All Filters
-            </button>
-          </div>
-        </div>
-      </div>
+      <label class="flex items-center space-x-2">
+        <input type="checkbox" v-model="openNow" />
+        <span>Open Now</span>
+      </label>
     </div>
 
-    <div v-if="loading" class="loading">Searching products</div>
+    <!-- Product List -->
+    <div v-if="loading" class="text-center py-10">Loading...</div>
 
-    <div v-else-if="searched && products.length === 0" class="card">
-      <div class="card-body empty-state">
-        <h3>No products found</h3>
-        <p>Try adjusting your search terms or filters.</p>
-      </div>
-    </div>
-
-    <div v-else-if="!searched && !searchTerm && !selectedSupplier && !selectedCategory" class="card">
-      <div class="card-body empty-state">
-        <h3>Start searching</h3>
-        <p>Enter a search term or select filters to find products.</p>
-      </div>
-    </div>
-
-    <div v-else-if="products.length > 0">
-      <h3 style="margin: 20px 0; color: #333;">
-        Found {{ products.length }} product{{ products.length !== 1 ? 's' : '' }}
-      </h3>
-      <div class="grid grid-3">
-        <ProductCard
+    <div v-else class="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
+      <div
           v-for="product in products"
           :key="product.id"
-          :product="product"
-          @add-to-cart="handleAddToCart"
-        />
+          class="border p-4 rounded shadow"
+      >
+        <h3 class="font-semibold">{{ product.name }}</h3>
+        <p class="text-sm text-gray-500 mb-2">{{ product.description }}</p>
+        <p class="text-sm font-bold mb-1">Price: ${{ product.price }}</p>
       </div>
+    </div>
+
+    <!-- Pagination -->
+    <div v-if="total > limit" class="mt-6 flex justify-center space-x-2">
+      <button
+          class="px-3 py-1 border rounded"
+          :disabled="page === 1"
+          @click="page--"
+      >
+        Prev
+      </button>
+      <button
+          class="px-3 py-1 border rounded"
+          :disabled="page * limit >= total"
+          @click="page++"
+      >
+        Next
+      </button>
     </div>
   </div>
 </template>
 
-<script>
-import api from '../services/api'
-import ProductCard from '../components/ProductCard.vue'
+<script setup>
+import { ref, watch, onMounted } from 'vue'
+import axios from 'axios'
 
-export default {
-  name: 'Search',
-  components: {
-    ProductCard
-  },
-  data() {
-    return {
-      searchTerm: '',
-      selectedSupplier: '',
-      selectedCategory: '',
-      products: [],
-      suppliers: [],
-      categories: [],
-      loading: false,
-      searched: false,
-      debounceTimer: null
-    }
-  },
-  async mounted() {
-    await Promise.all([
-      this.fetchSuppliers(),
-      this.fetchCategories()
-    ])
-  },
-  methods: {
-    async fetchSuppliers() {
-      try {
-        const response = await api.getSuppliers()
-        this.suppliers = response.data || []
-      } catch (error) {
-        console.error('Failed to fetch suppliers:', error)
-        this.suppliers = []
-      }
-    },
+const search = ref('')
+const categoryId = ref('')
+const supplierType = ref('')
+const openNow = ref(false)
 
-    async fetchCategories() {
-      try {
-        const response = await api.getCategories()
-        this.categories = response.data || []
-      } catch (error) {
-        console.error('Failed to fetch categories:', error)
-        this.categories = []
-      }
-    },
+const page = ref(1)
+const limit = 12
+const total = ref(0)
 
-    debouncedSearch() {
-      clearTimeout(this.debounceTimer)
-      this.debounceTimer = setTimeout(() => {
-        this.search()
-      }, 500)
-    },
+const loading = ref(false)
+const products = ref([])
+const categories = ref([])
 
-    async search() {
-      if (!this.searchTerm && !this.selectedSupplier && !this.selectedCategory) {
-        this.products = []
-        this.searched = false
-        return
-      }
-
-      this.loading = true
-      this.searched = true
-
-      try {
-        const params = {}
-        if (this.searchTerm) params.search = this.searchTerm
-        if (this.selectedSupplier) params.supplier_id = this.selectedSupplier
-        if (this.selectedCategory) params.category_id = this.selectedCategory
-
-        const response = await api.getProducts(params)
-        this.products = response.data || []
-      } catch (error) {
-        console.error('Search failed:', error)
-        this.products = []
-      } finally {
-        this.loading = false
-      }
-    },
-
-    clearFilters() {
-      this.searchTerm = ''
-      this.selectedSupplier = ''
-      this.selectedCategory = ''
-      this.products = []
-      this.searched = false
-    },
-
-    async handleAddToCart(productId) {
-      if (!this.$store.getters.isAuthenticated) {
-        this.$router.push('/login')
-        return
-      }
-
-      try {
-        await this.$store.dispatch('addToCart', { productId, quantity: 1 })
-        alert('✅ Product added to cart!')
-      } catch (error) {
-        alert('❌ Failed to add product to cart')
-      }
-    }
+const fetchCategories = async () => {
+  try {
+    const res = await axios.get('/api/categories')
+    categories.value = res.data
+  } catch (err) {
+    console.error('Failed to fetch categories:', err)
   }
 }
+
+const fetchProducts = async () => {
+  loading.value = true
+
+  try {
+    const rawParams = {
+      search: search.value || undefined,
+      category_id: categoryId.value || undefined,
+      supplier_type: supplierType.value || undefined,
+      open_now: openNow.value ? 1 : undefined,
+      page: page.value,
+      limit
+    }
+
+    const params = Object.fromEntries(
+        Object.entries(rawParams).filter(([_, v]) => v !== undefined)
+    )
+
+    const res = await axios.get('/api/products', { params })
+
+    // Debug response structure
+    console.log("Fetched products:", res.data)
+
+    products.value = res.data.items || res.data
+    total.value = res.data.total || res.data.length || 0
+  } catch (err) {
+    console.error('Failed to load products:', err)
+  } finally {
+    loading.value = false
+  }
+}
+
+// Refetch on filter or page change
+watch([search, categoryId, supplierType, openNow, page], fetchProducts)
+
+onMounted(() => {
+  fetchCategories()
+  fetchProducts()
+})
 </script>

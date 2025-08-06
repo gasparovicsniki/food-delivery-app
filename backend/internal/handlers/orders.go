@@ -3,6 +3,8 @@ package handlers
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
+	"log"
 	"net/http"
 	"strconv"
 
@@ -32,7 +34,12 @@ func CreateOrder(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Database error", http.StatusInternalServerError)
 		return
 	}
-	defer tx.Rollback()
+	defer func(tx *sql.Tx) {
+		err := tx.Rollback()
+		if err != nil {
+			log.Printf("Error: %v", err)
+		}
+	}(tx)
 
 	// Get cart items
 	rows, err := tx.Query(`
@@ -45,7 +52,12 @@ func CreateOrder(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Database error", http.StatusInternalServerError)
 		return
 	}
-	defer rows.Close()
+	defer func(rows *sql.Rows) {
+		err := rows.Close()
+		if err != nil {
+			log.Printf("Error closing rows: %v", err)
+		}
+	}(rows)
 
 	var orderItems []models.OrderItem
 	var totalAmount float64
@@ -106,10 +118,13 @@ func CreateOrder(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]interface{}{
+	err = json.NewEncoder(w).Encode(map[string]interface{}{
 		"message":  "Order created successfully",
 		"order_id": orderID,
 	})
+	if err != nil {
+		return
+	}
 }
 
 func GetOrders(w http.ResponseWriter, r *http.Request) {
@@ -129,7 +144,12 @@ func GetOrders(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Database error", http.StatusInternalServerError)
 		return
 	}
-	defer rows.Close()
+	defer func(rows *sql.Rows) {
+		err := rows.Close()
+		if err != nil {
+			log.Printf("Error closing rows: %v", err)
+		}
+	}(rows)
 
 	var orders []models.Order
 	for rows.Next() {
@@ -144,7 +164,10 @@ func GetOrders(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(orders)
+	err = json.NewEncoder(w).Encode(orders)
+	if err != nil {
+		return
+	}
 }
 
 func GetOrderDetails(w http.ResponseWriter, r *http.Request) {
@@ -170,7 +193,7 @@ func GetOrderDetails(w http.ResponseWriter, r *http.Request) {
 		Scan(&order.ID, &order.UserID, &order.TotalAmount, &order.DeliveryAddress,
 			&order.ContactPhone, &order.Status, &order.CreatedAt)
 
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		http.Error(w, "Order not found", http.StatusNotFound)
 		return
 	} else if err != nil {
@@ -190,7 +213,12 @@ func GetOrderDetails(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Database error", http.StatusInternalServerError)
 		return
 	}
-	defer rows.Close()
+	defer func(rows *sql.Rows) {
+		err := rows.Close()
+		if err != nil {
+			log.Printf("Error closing rows: %v", err)
+		}
+	}(rows)
 
 	var orderItems []models.OrderItem
 	for rows.Next() {
@@ -212,5 +240,33 @@ func GetOrderDetails(w http.ResponseWriter, r *http.Request) {
 	order.Items = orderItems
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(order)
+	err = json.NewEncoder(w).Encode(order)
+	if err != nil {
+		return
+	}
+}
+
+func GetMyOrders(w http.ResponseWriter, r *http.Request) {
+	userID := r.Context().Value("userID").(int)
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	if page < 1 {
+		page = 1
+	}
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	if limit < 1 {
+		limit = 10
+	}
+
+	orders, total, err := database.GetOrdersByUserIDPaginated(userID, page, limit)
+	if err != nil {
+		http.Error(w, "Failed to fetch orders", http.StatusInternalServerError)
+		return
+	}
+	err = json.NewEncoder(w).Encode(map[string]interface{}{
+		"items": orders,
+		"total": total,
+	})
+	if err != nil {
+		return
+	}
 }

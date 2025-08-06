@@ -1,7 +1,9 @@
 package handlers
 
 import (
+	"database/sql"
 	"encoding/json"
+	"log"
 	"net/http"
 	"strconv"
 
@@ -12,28 +14,26 @@ import (
 )
 
 func GetCategories(w http.ResponseWriter, r *http.Request) {
-	rows, err := database.DB.Query(`
-        SELECT id, name, description, image_url 
-        FROM categories ORDER BY name`)
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	if page < 1 {
+		page = 1
+	}
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	if limit < 1 {
+		limit = 10
+	}
+	categories, total, err := database.GetAllCategoriesPaginated(page, limit)
 	if err != nil {
-		http.Error(w, "Database error", http.StatusInternalServerError)
+		http.Error(w, "Failed to fetch categories", http.StatusInternalServerError)
 		return
 	}
-	defer rows.Close()
-
-	var categories []models.Category
-	for rows.Next() {
-		var category models.Category
-		err := rows.Scan(&category.ID, &category.Name, &category.Description, &category.ImageURL)
-		if err != nil {
-			http.Error(w, "Error scanning categories", http.StatusInternalServerError)
-			return
-		}
-		categories = append(categories, category)
+	err = json.NewEncoder(w).Encode(map[string]interface{}{
+		"items": categories,
+		"total": total,
+	})
+	if err != nil {
+		return
 	}
-
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(categories)
 }
 
 func GetCategorySuppliers(w http.ResponseWriter, r *http.Request) {
@@ -54,7 +54,12 @@ func GetCategorySuppliers(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Database error", http.StatusInternalServerError)
 		return
 	}
-	defer rows.Close()
+	defer func(rows *sql.Rows) {
+		err := rows.Close()
+		if err != nil {
+			log.Printf("Error closing rows: %v", err)
+		}
+	}(rows)
 
 	var suppliers []models.Supplier
 	for rows.Next() {
@@ -69,5 +74,28 @@ func GetCategorySuppliers(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(suppliers)
+	err = json.NewEncoder(w).Encode(suppliers)
+	if err != nil {
+		return
+	}
+}
+
+func GetCategoryByID(w http.ResponseWriter, r *http.Request) {
+	params := mux.Vars(r)
+	id, err := strconv.Atoi(params["id"])
+	if err != nil {
+		http.Error(w, "Invalid category ID", http.StatusBadRequest)
+		return
+	}
+
+	category, err := database.GetCategoryByID(id)
+	if err != nil {
+		http.Error(w, "Category not found", http.StatusNotFound)
+		return
+	}
+
+	err = json.NewEncoder(w).Encode(category)
+	if err != nil {
+		return
+	}
 }

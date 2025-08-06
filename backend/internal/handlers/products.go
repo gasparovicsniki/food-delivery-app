@@ -1,69 +1,90 @@
 package handlers
 
 import (
+	_ "database/sql"
 	"encoding/json"
+	"food-delivery-app/internal/database"
+	_ "food-delivery-app/internal/models"
+	_ "food-delivery-app/internal/utils"
+	"log"
+	_ "log"
 	"net/http"
 	"strconv"
+	_ "time"
 
-	"food-delivery-app/internal/database"
-	"food-delivery-app/internal/models"
+	"github.com/gorilla/mux"
 )
 
 func GetProducts(w http.ResponseWriter, r *http.Request) {
-	supplierID := r.URL.Query().Get("supplier_id")
-	categoryID := r.URL.Query().Get("category_id")
-	search := r.URL.Query().Get("search")
-
-	query := `
-        SELECT p.id, p.name, p.description, p.price, p.image_url, p.supplier_id, p.category_id, p.is_available, p.created_at
-        FROM products p 
-        WHERE p.is_available = true`
-	args := []interface{}{}
-	argCount := 0
-
-	if supplierID != "" {
-		argCount++
-		query += " AND p.supplier_id = $" + strconv.Itoa(argCount)
-		if id, err := strconv.Atoi(supplierID); err == nil {
-			args = append(args, id)
-		}
+	query := r.URL.Query()
+	page, _ := strconv.Atoi(query.Get("page"))
+	limit, _ := strconv.Atoi(query.Get("limit"))
+	if page < 1 {
+		page = 1
+	}
+	if limit < 1 {
+		limit = 10
 	}
 
-	if categoryID != "" {
-		argCount++
-		query += " AND p.category_id = $" + strconv.Itoa(argCount)
-		if id, err := strconv.Atoi(categoryID); err == nil {
-			args = append(args, id)
-		}
-	}
-
-	if search != "" {
-		argCount++
-		query += " AND (p.name ILIKE $" + strconv.Itoa(argCount) + " OR p.description ILIKE $" + strconv.Itoa(argCount) + ")"
-		args = append(args, "%"+search+"%")
-	}
-
-	query += " ORDER BY p.name"
-
-	rows, err := database.DB.Query(query, args...)
+	products, total, err := database.GetFilteredProductsPaginated(
+		query.Get("supplier_id"),
+		query.Get("category_id"),
+		query.Get("supplier_type"),
+		query.Get("search"),
+		query.Get("open_now") == "1",
+		page,
+		limit,
+	)
 	if err != nil {
-		http.Error(w, "Database error", http.StatusInternalServerError)
+		log.Printf(" Failed to fetch products: %v", err)
+		http.Error(w, "Failed to fetch products", http.StatusInternalServerError)
 		return
-	}
-	defer rows.Close()
-
-	var products []models.Product
-	for rows.Next() {
-		var product models.Product
-		err := rows.Scan(&product.ID, &product.Name, &product.Description, &product.Price,
-			&product.ImageURL, &product.SupplierID, &product.CategoryID, &product.IsAvailable, &product.CreatedAt)
-		if err != nil {
-			http.Error(w, "Error scanning products", http.StatusInternalServerError)
-			return
-		}
-		products = append(products, product)
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(products)
+	err = json.NewEncoder(w).Encode(map[string]interface{}{
+		"items": products,
+		"total": total,
+	})
+	if err != nil {
+		return
+	}
+}
+
+func GetProductsBySupplierAndCategory(w http.ResponseWriter, r *http.Request) {
+	params := mux.Vars(r)
+	supplierID, err1 := strconv.Atoi(params["id"])
+	categoryID, err2 := strconv.Atoi(params["categoryId"])
+	if err1 != nil || err2 != nil {
+		http.Error(w, "Invalid supplier or category ID", http.StatusBadRequest)
+		return
+	}
+	products, err := database.GetProductsBySupplierAndCategory(supplierID, categoryID)
+	if err != nil {
+		http.Error(w, "Failed to fetch products", http.StatusInternalServerError)
+		return
+	}
+	err = json.NewEncoder(w).Encode(products)
+	if err != nil {
+		return
+	}
+}
+
+func GetProductsByCategoryAndSupplier(w http.ResponseWriter, r *http.Request) {
+	params := mux.Vars(r)
+	categoryID, err1 := strconv.Atoi(params["id"])
+	supplierID, err2 := strconv.Atoi(params["supplierId"])
+	if err1 != nil || err2 != nil {
+		http.Error(w, "Invalid category or supplier ID", http.StatusBadRequest)
+		return
+	}
+	products, err := database.GetProductsBySupplierAndCategory(supplierID, categoryID)
+	if err != nil {
+		http.Error(w, "Failed to fetch products", http.StatusInternalServerError)
+		return
+	}
+	err = json.NewEncoder(w).Encode(products)
+	if err != nil {
+		return
+	}
 }

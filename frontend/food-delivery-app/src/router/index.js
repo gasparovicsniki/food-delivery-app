@@ -1,95 +1,52 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import store from '../store'
-
-// Import views
-import Login from '../views/Login.vue'
-import Register from '../views/Register.vue'
+import { useAuthStore } from '../stores/auth'
 import Suppliers from '../views/Suppliers.vue'
 import Categories from '../views/Categories.vue'
 import Products from '../views/Products.vue'
-import Search from '../views/Search.vue'
+import Login from '../views/auth/Login.vue'
+import Register from '../views/auth/Register.vue'
+import Cart from '../views/Cart.vue'
 import Orders from '../views/Orders.vue'
-import Cart from '../components/Cart.vue'
+import Search from '../views/Search.vue'
+import ResetPassword from '../views/auth/ResetPassword.vue'
+import NotFound from '../views/NotFound.vue'
+import {createPinia} from "pinia";
 
 const routes = [
-  {
-    path: '/',
-    redirect: '/suppliers'
-  },
-  {
-    path: '/login',
-    name: 'Login',
-    component: Login,
-    meta: { requiresGuest: true }
-  },
-  {
-    path: '/register',
-    name: 'Register',
-    component: Register,
-    meta: { requiresGuest: true }
-  },
-  {
-    path: '/suppliers',
-    name: 'Suppliers',
-    component: Suppliers
-  },
-  {
-    path: '/suppliers/:id/categories',
-    name: 'SupplierCategories',
-    component: Categories,
-    props: route => ({ supplierId: route.params.id, mode: 'supplier' })
-  },
-  {
-    path: '/categories',
-    name: 'Categories',
-    component: Categories,
-    props: () => ({ mode: 'category' })
-  },
-  {
-    path: '/categories/:id/suppliers',
-    name: 'CategorySuppliers',
-    component: Suppliers,
-    props: route => ({ categoryId: route.params.id, mode: 'category' })
-  },
-  {
-    path: '/products',
-    name: 'Products',
-    component: Products
-  },
-  {
-    path: '/search',
-    name: 'Search',
-    component: Search
-  },
-  {
-    path: '/cart',
-    name: 'Cart',
-    component: Cart,
-    meta: { requiresAuth: true }
-  },
-  {
-    path: '/orders',
-    name: 'Orders',
-    component: Orders,
-    meta: { requiresAuth: true }
-  }
+  { path: '/', redirect: '/suppliers' },
+  { path: '/login', component: Login },
+  { path: '/register', component: Register },
+  { path: '/suppliers', component: Suppliers },
+  { path: '/suppliers/:id/categories', component: Categories },
+  { path: '/suppliers/:id/categories/:categoryId/products', component: Products },
+  { path: '/categories', component: Categories },
+  { path: '/categories/:id/suppliers', component: Suppliers },
+  { path: '/categories/:id/suppliers/:supplierId/products', component: Products },
+  { path: '/cart', component: Cart },
+  { path: '/orders', component: Orders },
+  { path: '/search', component: Search },
+  { path: '/reset-password', component: ResetPassword },
+  { path: '/:pathMatch(.*)*', name: 'NotFound', component: NotFound },
 ]
 
 const router = createRouter({
-  history: createWebHistory(),
-  routes
+    history: createWebHistory(),
+    routes,
 })
 
 router.beforeEach((to, from, next) => {
-  const isAuthenticated = store.getters.isAuthenticated
+    const pinia = createPinia()
+    const auth = useAuthStore(pinia)
 
-  if (to.meta.requiresAuth && !isAuthenticated) {
-    next('/login')
-  } else if (to.meta.requiresGuest && isAuthenticated) {
-    next('/')
-  } else {
-    next()
-  }
+    const protectedRoutes = ['/cart', '/orders']
+    if (protectedRoutes.includes(to.path) && !auth.isAuthenticated) {
+        next('/login')
+    } else {
+        next()
+    }
 })
 
-export default router
+export default createRouter({
+  history: createWebHistory(),
+  routes,
+})

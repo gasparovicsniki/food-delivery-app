@@ -1,40 +1,38 @@
 package handlers
 
 import (
+	"database/sql"
 	"encoding/json"
-	"net/http"
-	"strconv"
-
 	"food-delivery-app/internal/database"
 	"food-delivery-app/internal/models"
+	"log"
+	"net/http"
+	"strconv"
 
 	"github.com/gorilla/mux"
 )
 
 func GetSuppliers(w http.ResponseWriter, r *http.Request) {
-	rows, err := database.DB.Query(`
-        SELECT id, name, description, address, phone, working_hours, image_url, created_at 
-        FROM suppliers ORDER BY name`)
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	if page < 1 {
+		page = 1
+	}
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	if limit < 1 {
+		limit = 10
+	}
+	suppliers, total, err := database.GetAllSuppliersPaginated(page, limit)
 	if err != nil {
-		http.Error(w, "Database error", http.StatusInternalServerError)
+		http.Error(w, "Failed to fetch suppliers", http.StatusInternalServerError)
 		return
 	}
-	defer rows.Close()
-
-	var suppliers []models.Supplier
-	for rows.Next() {
-		var supplier models.Supplier
-		err := rows.Scan(&supplier.ID, &supplier.Name, &supplier.Description, &supplier.Address,
-			&supplier.Phone, &supplier.WorkingHours, &supplier.ImageURL, &supplier.CreatedAt)
-		if err != nil {
-			http.Error(w, "Error scanning suppliers", http.StatusInternalServerError)
-			return
-		}
-		suppliers = append(suppliers, supplier)
+	err = json.NewEncoder(w).Encode(map[string]interface{}{
+		"items": suppliers,
+		"total": total,
+	})
+	if err != nil {
+		return
 	}
-
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(suppliers)
 }
 
 func GetSupplierCategories(w http.ResponseWriter, r *http.Request) {
@@ -55,7 +53,12 @@ func GetSupplierCategories(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Database error", http.StatusInternalServerError)
 		return
 	}
-	defer rows.Close()
+	defer func(rows *sql.Rows) {
+		err := rows.Close()
+		if err != nil {
+			log.Printf("Error: %v", err)
+		}
+	}(rows)
 
 	var categories []models.Category
 	for rows.Next() {
@@ -69,5 +72,26 @@ func GetSupplierCategories(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(categories)
+	err = json.NewEncoder(w).Encode(categories)
+	if err != nil {
+		return
+	}
+}
+
+func GetSupplierByID(w http.ResponseWriter, r *http.Request) {
+	params := mux.Vars(r)
+	id, err := strconv.Atoi(params["id"])
+	if err != nil {
+		http.Error(w, "Invalid supplier ID", http.StatusBadRequest)
+		return
+	}
+	supplier, err := database.GetSupplierByID(id)
+	if err != nil {
+		http.Error(w, "Supplier not found", http.StatusNotFound)
+		return
+	}
+	err = json.NewEncoder(w).Encode(supplier)
+	if err != nil {
+		return
+	}
 }
